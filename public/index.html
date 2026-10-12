@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#e8edf4" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0d1424" media="(prefers-color-scheme: dark)">
+  <title>Job Postcards</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='4' y='10' width='56' height='44' rx='4' fill='%23ffffff' stroke='%231b2a4a' stroke-width='4'/%3E%3Cpath d='M4 16 L14 10 M14 10' stroke='%23c8283c' stroke-width='4'/%3E%3Crect x='38' y='18' width='14' height='16' fill='%23c8283c'/%3E%3Cpath d='M12 40h20M12 46h14' stroke='%231b2a4a' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@700&family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="masthead">
+    <div class="masthead-inner">
+      <div class="brand">
+        <h1>Job postcards</h1>
+        <p class="tagline">Every role your job search schedule has found, one card each.</p>
+      </div>
+      <div class="sync" id="sync">
+        <span class="sync-dot" aria-hidden="true"></span>
+        <p id="syncText" role="status">Reading your tracker…</p>
+        <button type="button" class="link-btn" id="checkNow">Check now</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="toolbar-wrap">
+    <div class="toolbar">
+      <label class="search">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+        <span class="visually-hidden">Search jobs</span>
+        <input id="q" type="search" placeholder="Search title, company, skill, city…" autocomplete="off" enterkeyhint="search">
+      </label>
+      <button class="filters-btn" id="openFilters" type="button" aria-haspopup="dialog">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></svg>
+        Filters <span class="badge" id="filterCount" hidden></span>
+      </button>
+      <label class="sort">
+        <span class="visually-hidden">Sort by</span>
+        <select id="sort">
+          <option value="newest">Newest found</option>
+          <option value="match">Best match</option>
+          <option value="exp">Least experience asked</option>
+          <option value="company">Company A–Z</option>
+        </select>
+      </label>
+    </div>
+  </div>
+
+  <div class="layout">
+    <aside class="sidebar" id="sidebar" aria-label="Filters"></aside>
+
+    <main class="results" id="main">
+      <div class="results-head">
+        <p class="count" id="count" aria-live="polite"></p>
+        <div class="active" id="active"></div>
+      </div>
+      <div class="grid" id="grid"></div>
+      <div class="more">
+        <button type="button" class="btn ghost" id="more" hidden>Show more jobs</button>
+      </div>
+      <div class="empty" id="empty" hidden>
+        <p class="empty-title">No jobs match these filters.</p>
+        <p>Loosen a filter or clear them all to see every card again.</p>
+        <button type="button" class="btn" id="emptyClear">Clear filters</button>
+      </div>
+    </main>
+  </div>
+
+  <!-- Filter panel: lives in the sidebar on wide screens and in this sheet on phones -->
+  <dialog class="sheet" id="filterSheet" closedby="any" aria-labelledby="sheetTitle">
+    <div class="sheet-head">
+      <h2 id="sheetTitle">Filters</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Close filters">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="sheet-body" id="sheetBody"></div>
+    <div class="sheet-foot">
+      <button type="button" class="btn ghost" id="sheetClear">Clear all</button>
+      <button type="button" class="btn" data-close id="sheetDone">Show jobs</button>
+    </div>
+  </dialog>
+
+  <form class="panel" id="panel" onsubmit="return false">
+    <fieldset class="group">
+      <legend>My list</legend>
+      <div class="seg" id="f-list"></div>
+    </fieldset>
+    <fieldset class="group">
+      <legend>Work mode</legend>
+      <div class="chips" id="f-mode"></div>
+    </fieldset>
+    <fieldset class="group">
+      <legend>Found</legend>
+      <div class="seg" id="f-since"></div>
+    </fieldset>
+    <fieldset class="group">
+      <legend>Match score</legend>
+      <div class="range">
+        <input type="range" id="f-match" min="0" max="100" step="5" value="0" aria-describedby="matchOut">
+        <output id="matchOut" for="f-match">Any score</output>
+      </div>
+      <label class="check"><input type="checkbox" id="f-unscored"> Also show jobs without a score</label>
+    </fieldset>
+    <fieldset class="group">
+      <legend>Minimum experience asked</legend>
+      <div class="chips" id="f-exp"></div>
+    </fieldset>
+    <fieldset class="group">
+      <legend>City or region</legend>
+      <div class="chips" id="f-city"></div>
+    </fieldset>
+    <fieldset class="group">
+      <legend>Skills <span class="hint">jobs must list every one you pick</span></legend>
+      <div class="chips" id="f-skill"></div>
+      <button type="button" class="link-btn" id="moreSkills">Show all skills</button>
+    </fieldset>
+    <fieldset class="group">
+      <legend>Industry</legend>
+      <div class="chips" id="f-domain"></div>
+    </fieldset>
+    <fieldset class="group">
+      <legend>Listing</legend>
+      <label class="check"><input type="checkbox" id="f-salary"> Salary disclosed</label>
+      <label class="check"><input type="checkbox" id="f-hideAgg"> Hide anonymised listings</label>
+      <label class="check"><input type="checkbox" id="f-hideSvc"> Hide IT services firms</label>
+      <label class="check"><input type="checkbox" id="f-hideCaveat"> Hide listings flagged for a check</label>
+    </fieldset>
+    <fieldset class="group">
+      <legend>Posted on</legend>
+      <div class="chips" id="f-platform"></div>
+    </fieldset>
+    <button type="button" class="link-btn clear-all" id="panelClear">Clear all filters</button>
+  </form>
+
+  <dialog class="detail" id="detail" closedby="any" aria-labelledby="dTitle">
+    <article class="detail-card" id="detailBody"></article>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden>
+    <span id="toastText"></span>
+    <button type="button" class="btn small" id="toastShow">Show them</button>
+    <button type="button" class="icon-btn" id="toastClose" aria-label="Dismiss">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </button>
+  </div>
+
+  <noscript><p class="noscript">This board needs JavaScript to load your jobs.</p></noscript>
+  <script src="/app.js" defer></script>
+</body>
+</html>
