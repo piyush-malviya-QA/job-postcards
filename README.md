@@ -1,83 +1,80 @@
 # Job Postcards
 
-A password-protected web app that shows every job from your "remote jobs" tracker
-sheet as a postcard, with search, filters, sorting and Saved / Applied lists.
+A password-protected web app that shows the jobs your two scheduled searches find,
+one postcard per job, with search, filters, sorting and Saved / Applied lists.
 
-It reads the Google Sheet directly, so rows added by the
-"Job Search Orchestrator (cloud)" schedule appear without redeploying. The sheet is
-re-read once a day at 9:25 AM IST (about 27 minutes after the 8:58 AM run), and the
-**Check now** button on the page reads it immediately, for manual runs.
+| Tab | Google Sheet | Written by |
+| --- | --- | --- |
+| Remote jobs | "remote jobs" | Job Search Orchestrator (cloud), daily 8:58 AM IST |
+| Visa sponsorship | "visa jobs" | Daily visa-sponsorship QA job scan, daily 8:00 AM IST |
+
+## When the data updates
+
+- Every time you open or reload the app, it reads both sheets as they are right now.
+- While the app stays open, it re-checks each sheet once a day after its schedule runs:
+  the visa sheet at 8:45 AM IST and the remote sheet at 9:25 AM IST. New jobs get a
+  **New** tag and a notice.
+- **Check now** re-reads both sheets immediately, for manual runs.
+- If a sheet can't be reached, the app shows the last copy saved on that device.
+
+Vercel never caches responses for signed-in requests, so there is no stale server copy
+to wait out.
 
 ## What's in the folder
 
 | Path | What it does |
 | --- | --- |
-| `public/` | The page itself: `index.html`, `styles.css`, `app.js` |
-| `api/jobs.js` | Server function that reads the sheet and returns the rows as JSON |
-| `middleware.js` | Runs on Vercel's servers before every request and asks for the login |
-| `lib/basic-auth.js` | The login check, shared by the middleware and the API |
+| `public/` | The page: `index.html`, `styles.css`, `app.js` |
+| `api/jobs.js` | Serves the "remote jobs" sheet as JSON |
+| `api/visa.js` | Serves the "visa jobs" sheet as JSON |
+| `lib/sheet.js` | Reads a sheet tab as CSV; shared by both endpoints |
+| `middleware.js` | Runs on Vercel before every request and asks for the login |
+| `lib/basic-auth.js` | The login check, shared by the middleware and the endpoints |
 | `vercel.json`, `package.json` | Vercel settings and the one dependency |
 
 ## The login
 
-The site uses standard HTTP Basic Auth: the browser shows its own sign-in box.
-The username and password are **not** in any file. They are read from two Vercel
-environment variables:
+The site uses standard HTTP Basic Auth: the browser shows its own sign-in box. The
+username and password are **not** in any file. They come from two Vercel environment
+variables:
 
 - `BASIC_AUTH_USER`
 - `BASIC_AUTH_PASSWORD`
 
-Every page, file and the job data require them. The API checks the login a second
-time on its own. If the variables are missing, the site stays locked (it shows a
-"no login has been set up" message) rather than opening up.
+Every page, file and both data endpoints require them, and the endpoints check the login
+a second time on their own. If the variables are missing, the site stays locked.
 
-## Deploy (from a computer with Node.js 18 or newer)
+## Deploying changes
 
-Run these inside this folder.
+If the Vercel project is connected to the GitHub repo, pushing to `main` deploys it:
 
-1. Link the folder to a new Vercel project (log in when asked, accept the defaults):
+```bash
+git add -A
+git commit -m "Describe the change"
+git push
+```
 
-   ```bash
-   npx vercel link
-   ```
+If it isn't connected, deploy from this folder with `npx vercel --prod` instead.
 
-2. Add the login. When asked for the value, type it in; choose **Production** (and
-   Preview if you want preview links protected too). Mark them **Sensitive** if asked.
-
-   ```bash
-   npx vercel env add BASIC_AUTH_USER production
-   npx vercel env add BASIC_AUTH_PASSWORD production
-   ```
-
-   You can also add them in the Vercel dashboard: Project → Settings → Environment
-   Variables.
-
-3. Deploy to production:
-
-   ```bash
-   npx vercel --prod
-   ```
-
-   The command prints the site's address (`https://job-postcards….vercel.app`).
-
-Set the login **before** step 3. If you add or change it later, run
-`npx vercel --prod` again, because a deployment only picks up variables that existed
-when it was made.
-
-## Changing the password
-
-Update `BASIC_AUTH_PASSWORD` in Vercel (dashboard or `npx vercel env rm` then
-`env add`), then redeploy with `npx vercel --prod`. Browsers remember Basic Auth
-until they are closed, so close the browser to be asked again.
+To change the password, update `BASIC_AUTH_PASSWORD` in Vercel (Project → Settings →
+Environment Variables), then redeploy (Deployments → ⋯ → Redeploy). A deployment only
+picks up variables that existed when it was built. Browsers remember Basic Auth until
+they are closed.
 
 ## Optional settings
 
-- `SHEET_ID` / `SHEET_GID` environment variables point the app at a different sheet
-  or tab. Default: your "remote jobs" sheet, first tab.
-- The daily check time is `REFRESH_IST` near the top of both `api/jobs.js` and
-  `public/app.js`; change both if the schedule's run time changes.
+| Variable | Default |
+| --- | --- |
+| `SHEET_ID`, `SHEET_GID` | the "remote jobs" sheet, first tab |
+| `VISA_SHEET_ID`, `VISA_SHEET_GID` | the "visa jobs" sheet, first tab |
 
-## Requirements on the Google Sheet
+The re-check times live in `public/app.js` (`run` and `check` in each board's settings);
+change them if a schedule's run time changes.
 
-The sheet must stay shared as "Anyone with the link" (Viewer is enough). The app
-reads it on the server, so the sheet's link is never shown to visitors.
+## Requirements on the Google Sheets
+
+Both sheets must stay shared as "Anyone with the link" (Viewer is enough). The app reads
+them on the server, so their links are never shown to visitors.
+
+The app reads columns by their header names. The remote sheet's optional "Work Mode"
+column is used when present; otherwise the work mode is read from the location.

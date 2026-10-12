@@ -19,22 +19,30 @@
     <div class="masthead-inner">
       <div class="brand">
         <h1>Job postcards</h1>
-        <p class="tagline">Every role your job search schedule has found, one card each.</p>
+        <p class="tagline">Every role your job search schedules have found, one card each.</p>
       </div>
       <div class="sync" id="sync">
         <span class="sync-dot" aria-hidden="true"></span>
-        <p id="syncText" role="status">Reading your tracker…</p>
+        <p id="syncText" role="status">Reading your trackers…</p>
         <button type="button" class="link-btn" id="checkNow">Check now</button>
       </div>
     </div>
   </header>
 
   <div class="toolbar-wrap">
+    <div class="tabs" role="tablist" aria-label="Job boards">
+      <button type="button" role="tab" class="tab" id="tab-remote" data-board="remote" aria-controls="main" aria-selected="true">
+        <span class="tab-label">Remote jobs</span><span class="tab-count" data-count="remote"></span><span class="tab-new" data-new="remote" hidden></span>
+      </button>
+      <button type="button" role="tab" class="tab" id="tab-visa" data-board="visa" aria-controls="main" aria-selected="false" tabindex="-1">
+        <span class="tab-label">Visa sponsorship</span><span class="tab-count" data-count="visa"></span><span class="tab-new" data-new="visa" hidden></span>
+      </button>
+    </div>
     <div class="toolbar">
       <label class="search">
         <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
         <span class="visually-hidden">Search jobs</span>
-        <input id="q" type="search" placeholder="Search title, company, skill, city…" autocomplete="off" enterkeyhint="search">
+        <input id="q" type="search" placeholder="Search…" autocomplete="off" enterkeyhint="search">
       </label>
       <button class="filters-btn" id="openFilters" type="button" aria-haspopup="dialog">
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></svg>
@@ -42,12 +50,7 @@
       </button>
       <label class="sort">
         <span class="visually-hidden">Sort by</span>
-        <select id="sort">
-          <option value="newest">Newest found</option>
-          <option value="match">Best match</option>
-          <option value="exp">Least experience asked</option>
-          <option value="company">Company A–Z</option>
-        </select>
+        <select id="sort"></select>
       </label>
     </div>
   </div>
@@ -55,7 +58,7 @@
   <div class="layout">
     <aside class="sidebar" id="sidebar" aria-label="Filters"></aside>
 
-    <main class="results" id="main">
+    <main class="results" id="main" role="tabpanel" aria-labelledby="tab-remote">
       <div class="results-head">
         <p class="count" id="count" aria-live="polite"></p>
         <div class="active" id="active"></div>
@@ -65,14 +68,14 @@
         <button type="button" class="btn ghost" id="more" hidden>Show more jobs</button>
       </div>
       <div class="empty" id="empty" hidden>
-        <p class="empty-title">No jobs match these filters.</p>
-        <p>Loosen a filter or clear them all to see every card again.</p>
+        <p class="empty-title" id="emptyTitle">No jobs match these filters.</p>
+        <p id="emptyText">Loosen a filter or clear them all to see every card again.</p>
         <button type="button" class="btn" id="emptyClear">Clear filters</button>
       </div>
     </main>
   </div>
 
-  <!-- Filter panel: lives in the sidebar on wide screens and in this sheet on phones -->
+  <!-- On phones the active tab's filter panel moves into this sheet -->
   <dialog class="sheet" id="filterSheet" closedby="any" aria-labelledby="sheetTitle">
     <div class="sheet-head">
       <h2 id="sheetTitle">Filters</h2>
@@ -87,57 +90,7 @@
     </div>
   </dialog>
 
-  <form class="panel" id="panel" onsubmit="return false">
-    <fieldset class="group">
-      <legend>My list</legend>
-      <div class="seg" id="f-list"></div>
-    </fieldset>
-    <fieldset class="group">
-      <legend>Work mode</legend>
-      <div class="chips" id="f-mode"></div>
-    </fieldset>
-    <fieldset class="group">
-      <legend>Found</legend>
-      <div class="seg" id="f-since"></div>
-    </fieldset>
-    <fieldset class="group">
-      <legend>Match score</legend>
-      <div class="range">
-        <input type="range" id="f-match" min="0" max="100" step="5" value="0" aria-describedby="matchOut">
-        <output id="matchOut" for="f-match">Any score</output>
-      </div>
-      <label class="check"><input type="checkbox" id="f-unscored"> Also show jobs without a score</label>
-    </fieldset>
-    <fieldset class="group">
-      <legend>Minimum experience asked</legend>
-      <div class="chips" id="f-exp"></div>
-    </fieldset>
-    <fieldset class="group">
-      <legend>City or region</legend>
-      <div class="chips" id="f-city"></div>
-    </fieldset>
-    <fieldset class="group">
-      <legend>Skills <span class="hint">jobs must list every one you pick</span></legend>
-      <div class="chips" id="f-skill"></div>
-      <button type="button" class="link-btn" id="moreSkills">Show all skills</button>
-    </fieldset>
-    <fieldset class="group">
-      <legend>Industry</legend>
-      <div class="chips" id="f-domain"></div>
-    </fieldset>
-    <fieldset class="group">
-      <legend>Listing</legend>
-      <label class="check"><input type="checkbox" id="f-salary"> Salary disclosed</label>
-      <label class="check"><input type="checkbox" id="f-hideAgg"> Hide anonymised listings</label>
-      <label class="check"><input type="checkbox" id="f-hideSvc"> Hide IT services firms</label>
-      <label class="check"><input type="checkbox" id="f-hideCaveat"> Hide listings flagged for a check</label>
-    </fieldset>
-    <fieldset class="group">
-      <legend>Posted on</legend>
-      <div class="chips" id="f-platform"></div>
-    </fieldset>
-    <button type="button" class="link-btn clear-all" id="panelClear">Clear all filters</button>
-  </form>
+  <div id="panelStore" hidden></div>
 
   <dialog class="detail" id="detail" closedby="any" aria-labelledby="dTitle">
     <article class="detail-card" id="detailBody"></article>
