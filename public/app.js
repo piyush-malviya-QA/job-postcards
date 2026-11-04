@@ -27,6 +27,7 @@
     check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4.5 12.5 5 5 10-11"/></svg>',
     ext: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
     x: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+    clock: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
   };
 
   /* ================= Shared parsing helpers ================= */
@@ -471,6 +472,277 @@
     });
   }
 
+  /* ================= Shared parts of the Global remote and Manual testing boards ================= */
+
+  function placeInfo(location) {
+    const cities = CITIES.filter(([, re]) => re.test(location)).map(([n]) => n);
+    const india = /india|\bind\b/i.test(location) || cities.length > 0;
+    const worldwide = /worldwide|global|anywhere|no region restriction|multiple regions/i.test(location);
+    const places = [...cities];
+    if (worldwide) places.push('Worldwide');
+    if (india && !cities.length) places.push('India, no city named');
+    return { cities, places };
+  }
+
+  // These sheets write pay as free text ("US range only; India pay not stated"), so any
+  // pay text that isn't a plain "not disclosed" is shown as written.
+  function salaryInfoLoose(salary) {
+    const base = salaryInfo(salary);
+    if (base.disclosed || base.estimate) return base;
+    const t = salary.trim();
+    return { disclosed: false, estimate: !!t && !/^(not\b|n\/a|undisclosed|—|-+$)/i.test(t) };
+  }
+
+  const NOTES_CAVEAT = /\bconfirm\b|double-check|re-?post|not opened|unconfirmed|\bverify\b|caution/i;
+  const NIGHT_SHIFT = /night[\s-]?shift|overnight/i;
+  const matchStamp = (j) => (j.match != null
+    ? stampHtml(matchTone(j.match), `${j.match}<small>%</small>`, 'match')
+    : stampHtml('none', '–', 'no score'));
+  const tagList = (j, max) => {
+    const visible = j.tags.slice(0, max);
+    const extra = j.tags.length - visible.length;
+    const items = visible.map((t) => `<li class="tag${j.matchedTags.has(t) ? ' on' : ''}">${esc(t)}</li>`).join('')
+      + (extra > 0 ? `<li class="tag tag-more">+${extra} more</li>` : '');
+    return items ? `<ul class="tags" aria-label="Skills">${items}</ul>` : '';
+  };
+  const matchNumber = (raw) => { const mm = /(\d+(?:\.\d+)?)\s*%/.exec(raw); return mm ? Math.round(parseFloat(mm[1])) : null; };
+
+  const ELIG_LABEL = { india: 'India named', worldwide: 'Worldwide', apac: 'APAC / Asia', onsite: 'On-site (India)', other: 'Not classified' };
+  function eligKey(raw) {
+    const s = (raw || '').trim().toLowerCase();
+    if (/^on-?\s?site/.test(s)) return 'onsite';
+    if (/^india/.test(s)) return 'india';
+    if (/^(world|anywhere)/.test(s)) return 'worldwide';
+    if (/^(apac|asia)/.test(s)) return 'apac';
+    return 'other';
+  }
+
+  /* ================= Global remote board ================= */
+
+  // Column order matches the "Global Remote" tab (A to Q).
+  const GLOBAL_COLS = {
+    date: ['date found', 'date'], title: ['job title', 'title'], company: ['company'], hq: ['company hq country', 'hq country'],
+    elig: ['india eligibility', 'eligibility'], evidence: ['eligibility evidence (verbatim)', 'eligibility evidence', 'evidence'],
+    type: ['employment type'], hours: ['working hours / timezone', 'working hours'], salary: ['salary (as posted)', 'salary'],
+    exp: ['experience required', 'experience'], skills: ['key skills', 'skills'], match: ['match score', 'match'],
+    matched: ['matched skills'], posted: ['posted date (date source)', 'posted date', 'posted'],
+    link: ['apply link', 'link', 'url'], source: ['source'], notes: ['notes'],
+  };
+
+  const EMP_LABEL = { fulltime: 'Full-time', eor: 'Full-time via EOR', contractor: 'Contractor', other: 'Type not stated' };
+  function employmentKey(raw) {
+    // "via EOR (Deel)" counts; "direct vs EOR not stated" does not.
+    if (/employer of record|\bvia\s+(an?\s+)?(eor|deel|remote(\.com)?|oyster|rippling)\b/i.test(raw)) return 'eor';
+    if (/contract/i.test(raw)) return 'contractor';
+    if (/full/i.test(raw)) return 'fulltime';
+    return 'other';
+  }
+
+  function normalizeGlobal(header, rows) {
+    const c = colIndex(header, GLOBAL_COLS);
+    const seenIds = new Set();
+    const jobs = [];
+    rows.forEach((r, rowIndex) => {
+      const get = (k) => String(r[c[k]] ?? '').trim();
+      const title = get('title');
+      const company = get('company');
+      if (!title && !company) return;
+      const link = get('link');
+      const skills = get('skills');
+      const matched = get('matched');
+      const notes = get('notes');
+      const hours = get('hours');
+      const matchRaw = get('match');
+      const salary = get('salary');
+      const typeRaw = get('type');
+      const elig = eligKey(get('elig'));
+
+      let id = (link || `${title}|${company}`).toLowerCase();
+      if (seenIds.has(id)) id = `${id}#${rowIndex}`;
+      seenIds.add(id);
+
+      const { name, note } = splitCompany(company);
+      const exp = parseExp(get('exp'));
+      const sal = salaryInfoLoose(salary);
+      const hq = normCountry(get('hq'), '');
+      const all = [title, company, skills, notes, get('source'), link].join(' ');
+      const domains = [];
+      if (CRYPTO.test(all)) domains.push('Crypto & Web3');
+      if (FINTECH.test(all)) domains.push('Fintech & banking');
+      if (!domains.length) domains.push('Other industries');
+      const platform = platformOf(link);
+      const empKey = employmentKey(typeRaw);
+
+      jobs.push({
+        id, row: rowIndex, title: title || 'Untitled role', company, name, note,
+        elig, eligLabel: ELIG_LABEL[elig], eligRaw: get('elig'), evidence: get('evidence'),
+        hq, empKey, empLabel: EMP_LABEL[empKey], typeRaw, hours,
+        night: NIGHT_SHIFT.test(`${hours} ${notes}`), notes,
+        salary, salaryDisclosed: sal.disclosed, salaryEstimate: sal.estimate,
+        expText: get('exp'), expMin: exp.min, expMax: exp.max, expBucket: expBucket(exp.min),
+        skills, matched, matchRaw, match: matchNumber(matchRaw),
+        tags: skillTags(skills), matchedTags: new Set(skillTags(matched)), domains,
+        postedStr: get('posted'), source: get('source'), link: /^https?:\/\//i.test(link) ? link : '', platform,
+        date: parseDate(get('date')),
+        caveat: NOTES_CAVEAT.test(notes),
+        hue: hashHue(name),
+        hay: [title, company, hq, get('elig'), ELIG_LABEL[elig], get('evidence'), typeRaw, hours, skills, matched, notes, get('source'), salary, platform].join(' ').toLowerCase(),
+      });
+    });
+    return jobs;
+  }
+
+  function globalCard(board, j, i) {
+    const hasHours = j.hours && !/^not stated/i.test(j.hours);
+    return cardShell(board, j, i, {
+      stamp: matchStamp(j),
+      facts: `
+        <li>${ICON.pin}<span class="elig elig-${j.elig}">${esc(j.eligLabel)}</span><span class="place" title="Company headquarters">HQ ${esc(j.hq)}</span></li>
+        <li>${ICON.case}<span>${esc(j.empLabel)}${j.expMin != null ? ` · ${esc(expLabel(j))}` : ''}</span></li>
+        ${hasHours ? `<li>${ICON.clock}<span class="place" title="${esc(j.hours)}">${esc(j.hours)}</span></li>` : ''}
+        <li>${ICON.cash}${salaryLine(j)}</li>
+        ${j.night ? `<li class="caveat">${ICON.alert}<span>Night-shift hours in IST</span></li>` : ''}
+        ${j.caveat ? `<li class="caveat">${ICON.alert}<span>Has notes to check before applying</span></li>` : ''}`,
+      extra: `${j.evidence ? `<blockquote class="evidence evidence-${j.elig}">${esc(j.evidence)}</blockquote>` : ''}${tagList(j, 5)}`,
+      via: `Found ${relDay(daysAgo(j.date))} on ${j.platform}`,
+    });
+  }
+
+  function globalDetail(board, j) {
+    const row = detailRow;
+    const eligNote = j.elig === 'india'
+      ? 'The posting names India as a place it hires.'
+      : j.elig === 'worldwide'
+        ? 'The posting says remote from anywhere, with nothing on the page that excludes India.'
+        : j.elig === 'apac'
+          ? 'The posting asks for APAC, Asia or an IST time zone.'
+          : 'The scan didn’t record a clear eligibility class.';
+    return detailShell(board, j, {
+      stamp: matchStamp(j),
+      message: `
+        <h3>Why India is eligible</h3>
+        ${j.evidence ? `<blockquote class="evidence evidence-${j.elig} full">${esc(j.evidence)}</blockquote>` : '<p>No quote was recorded.</p>'}
+        <p class="status-note"><span class="elig elig-${j.elig}">${esc(j.eligLabel)}</span> ${esc(eligNote)}</p>
+        <h3>Key skills</h3><p>${esc(j.skills || 'None listed')}</p>
+        <h3>Matched to your résumé</h3><p>${esc(j.matched || 'No match was recorded for this job.')}</p>
+        ${j.matchRaw && !/^\d+%$/.test(j.matchRaw) ? `<h3>Score note</h3><p>${esc(j.matchRaw)}</p>` : ''}
+        <h3>Notes from the scan</h3><p>${esc(j.notes || 'None.')}</p>
+        ${j.caveat ? '<p class="caveat-note">The scan flagged something on this listing to check. Read the notes above before applying.</p>' : ''}`,
+      address: `
+        ${row('Company HQ', j.hq)}
+        ${row('India eligibility', j.eligLabel)}
+        ${row('Employment', j.typeRaw)}
+        ${row('Working hours', j.hours)}
+        ${row('Salary', j.salary)}
+        ${row('Experience asked', j.expText)}
+        ${row('Posted', j.postedStr)}
+        ${row('Found', `${longDate(j.date)}, ${relDay(daysAgo(j.date))}`)}
+        ${row('Found via', j.source)}
+        ${row('Posted on', j.platform)}`,
+    });
+  }
+
+  /* ================= Manual testing board ================= */
+
+  // Column order matches the "Manual Jobs" tab (A to P).
+  const MANUAL_COLS = {
+    date: ['date found', 'date'], title: ['job title', 'title'], company: ['company'], mode: ['work mode', 'mode'],
+    location: ['location'], elig: ['india eligibility (remote only)', 'india eligibility'], salary: ['salary (as posted)', 'salary'],
+    exp: ['experience required', 'experience'], skills: ['key skills', 'skills'], match: ['match score', 'match'],
+    matched: ['matched skills'], focus: ['manual focus'], posted: ['posted date (date source)', 'posted date', 'posted'],
+    link: ['apply link', 'link', 'url'], source: ['source'], notes: ['notes'],
+  };
+  const FOCUS_LABEL = { only: 'Manual-only', mixed: 'Manual + some automation', other: 'Focus not stated' };
+
+  function normalizeManual(header, rows) {
+    const c = colIndex(header, MANUAL_COLS);
+    const seenIds = new Set();
+    const jobs = [];
+    rows.forEach((r, rowIndex) => {
+      const get = (k) => String(r[c[k]] ?? '').trim();
+      const title = get('title');
+      const company = get('company');
+      if (!title && !company) return;
+      const link = get('link');
+      const location = get('location');
+      const skills = get('skills');
+      const matched = get('matched');
+      const notes = get('notes');
+      const matchRaw = get('match');
+      const salary = get('salary');
+      const focusRaw = get('focus');
+
+      let id = (link || `${title}|${company}`).toLowerCase();
+      if (seenIds.has(id)) id = `${id}#${rowIndex}`;
+      seenIds.add(id);
+
+      const { name, note } = splitCompany(company);
+      const exp = parseExp(get('exp'));
+      const sal = salaryInfoLoose(salary);
+      const { cities, places } = placeInfo(location);
+      const mode = workMode(get('mode'), location);
+      const focus = /only/i.test(focusRaw) ? 'only' : /automation|\+/.test(focusRaw) ? 'mixed' : 'other';
+      const elig = eligKey(get('elig'));
+      const platform = platformOf(link);
+
+      jobs.push({
+        id, row: rowIndex, title: title || 'Untitled role', company, name, note, location,
+        mode, cities, places, focus, focusLabel: FOCUS_LABEL[focus], focusRaw,
+        elig, eligRaw: get('elig'), notes,
+        salary, salaryDisclosed: sal.disclosed, salaryEstimate: sal.estimate,
+        expText: get('exp'), expMin: exp.min, expMax: exp.max, expBucket: expBucket(exp.min),
+        skills, matched, matchRaw, match: matchNumber(matchRaw),
+        tags: skillTags(skills), matchedTags: new Set(skillTags(matched)),
+        postedStr: get('posted'), source: get('source'), link: /^https?:\/\//i.test(link) ? link : '', platform,
+        date: parseDate(get('date')),
+        services: SERVICES.test([company, notes, get('source'), link].join(' ')),
+        caveat: NOTES_CAVEAT.test(notes),
+        hue: hashHue(name),
+        hay: [title, company, location, mode, cities.join(' '), focusRaw, get('elig'), skills, matched, notes, get('source'), salary, platform].join(' ').toLowerCase(),
+      });
+    });
+    return jobs;
+  }
+
+  function manualCard(board, j, i) {
+    const quote = j.elig !== 'onsite' && j.elig !== 'other' ? j.eligRaw : '';
+    return cardShell(board, j, i, {
+      stamp: matchStamp(j),
+      facts: `
+        <li>${ICON.pin}<span class="mode mode-${modeKey(j.mode)}">${esc(j.mode)}</span><span class="place" title="${esc(j.location)}">${esc(placeText(j))}</span></li>
+        <li>${ICON.case}<span class="focus focus-${j.focus}">${esc(j.focusLabel)}</span><span class="place">${esc(expLabel(j))}</span></li>
+        <li>${ICON.cash}${salaryLine(j)}</li>
+        ${j.caveat ? `<li class="caveat">${ICON.alert}<span>Has notes to check before applying</span></li>` : ''}`,
+      extra: `${quote ? `<blockquote class="evidence evidence-${j.elig}">${esc(quote)}</blockquote>` : ''}${tagList(j, 5)}`,
+      via: `Found ${relDay(daysAgo(j.date))} on ${j.platform}`,
+    });
+  }
+
+  function manualDetail(board, j) {
+    const row = detailRow;
+    return detailShell(board, j, {
+      stamp: matchStamp(j),
+      message: `
+        ${j.elig !== 'onsite' && j.elig !== 'other' && j.eligRaw ? `<h3>Why India is eligible</h3><blockquote class="evidence evidence-${j.elig} full">${esc(j.eligRaw)}</blockquote>` : ''}
+        <h3>Key skills</h3><p>${esc(j.skills || 'None listed')}</p>
+        <h3>Matched to your résumé</h3><p>${esc(j.matched || 'No match was recorded for this job.')}</p>
+        ${j.matchRaw && !/^\d+%$/.test(j.matchRaw) ? `<h3>Score note</h3><p>${esc(j.matchRaw)}</p>` : ''}
+        <h3>Notes from the scan</h3><p>${esc(j.notes || 'None.')}</p>
+        ${j.caveat ? '<p class="caveat-note">The scan flagged something on this listing to check. Read the notes above before applying.</p>' : ''}`,
+      address: `
+        ${row('Location', j.location)}
+        ${row('Work mode', j.mode)}
+        ${row('India eligibility', j.eligRaw.split(':')[0])}
+        ${row('Manual focus', j.focusLabel)}
+        ${row('Salary', j.salary)}
+        ${row('Experience asked', j.expText)}
+        ${row('Posted', j.postedStr)}
+        ${row('Found', `${longDate(j.date)}, ${relDay(daysAgo(j.date))}`)}
+        ${row('Found via', j.source)}
+        ${row('Posted on', j.platform)}`,
+    });
+  }
+
   /* ================= Board configuration ================= */
 
   const LIST_OPTS = [['all', 'All'], ['saved', 'Saved'], ['applied', 'Applied'], ['open', 'Not applied']];
@@ -487,6 +759,7 @@
     remote: {
       key: 'remote',
       label: 'Remote jobs',
+      noun: 'remote job',
       endpoint: '/api/jobs',
       storage: 'jp',
       sheetName: 'remote jobs',
@@ -526,6 +799,7 @@
     visa: {
       key: 'visa',
       label: 'Visa sponsorship',
+      noun: 'visa job',
       endpoint: '/api/visa',
       storage: 'jv',
       sheetName: 'visa jobs',
@@ -555,6 +829,85 @@
           { key: 'salary', label: 'Salary disclosed', pill: 'Salary disclosed', test: (j) => j.salaryDisclosed },
           { key: 'hideCaveat', label: 'Hide listings with a caveat', pill: 'No caveats', test: (j) => !j.caveat },
           { key: 'hideAgency', label: 'Hide recruitment-agency listings', pill: 'No agencies', test: (j) => !j.agency },
+        ] },
+        { key: 'platform', type: 'multi', label: 'Posted on', options: 'dynamic', values: (j) => [j.platform], pill: (v) => `On ${v}` },
+      ],
+    },
+    global: {
+      key: 'global',
+      label: 'Global remote',
+      noun: 'global remote job',
+      endpoint: '/api/global',
+      storage: 'jg',
+      sheetName: 'Global Remote',
+      runNoun: 'search',
+      run: { hour: 9, minute: 41 },
+      check: { hour: 10, minute: 15 },
+      placeholder: 'Search title, company, country, skill…',
+      legend: 'Each card quotes the posting words that show a person in India can be hired.',
+      emptyText: 'The Global remote QA jobs search adds jobs to the “Global Remote” sheet when it finds evidence that India is eligible.',
+      normalize: normalizeGlobal,
+      card: globalCard,
+      detail: globalDetail,
+      sorts: [
+        ['newest', 'Newest found', (a, b) => byDateDesc(a, b) || (b.match ?? -1) - (a.match ?? -1)],
+        ['match', 'Best match', (a, b) => (b.match ?? -1) - (a.match ?? -1) || byDateDesc(a, b)],
+        ['exp', 'Least experience asked', (a, b) => (a.expMin ?? 99) - (b.expMin ?? 99) || (b.match ?? -1) - (a.match ?? -1) || byDateDesc(a, b)],
+        ['company', 'Company A–Z', (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || byDateDesc(a, b)],
+      ],
+      groups: (b) => [
+        { key: 'list', type: 'radio', label: 'My list', options: LIST_OPTS, def: 'all', values: listValues(b), pill: (v, l) => l },
+        { key: 'elig', type: 'multi', label: 'India eligibility', options: [['india', 'India named'], ['worldwide', 'Worldwide'], ['apac', 'APAC / Asia']], values: (j) => [j.elig] },
+        { key: 'emp', type: 'multi', label: 'Employment type', options: [['fulltime', 'Full-time'], ['eor', 'Full-time via EOR'], ['contractor', 'Contractor']], values: (j) => [j.empKey] },
+        { key: 'since', type: 'radio', label: 'Found', options: SINCE_OPTS, def: 'all', values: (j) => sinceValues(j.date), pill: (v) => (v === '0' ? 'Found today' : `Found in last ${v} days`) },
+        { key: 'minMatch', param: 'match', type: 'range', label: 'Match score', field: 'match', missingKey: 'unscored', missingLabel: 'Also show jobs without a score', pill: (v) => `Match ${v}%+`, missingPill: 'Plus unscored jobs' },
+        { key: 'exp', type: 'multi', label: 'Minimum experience asked', options: ['le3', '4', '5', '6p', 'none'].map((v) => [v, EXP_LABELS[v]]), values: (j) => [j.expBucket], pill: (v, l) => `${l} asked` },
+        { key: 'hq', type: 'multi', label: 'Company HQ', options: 'dynamic', collapse: 10, values: (j) => [j.hq], pill: (v) => `HQ ${v}` },
+        { key: 'skill', type: 'multi', match: 'all', label: 'Skills', hint: 'jobs must list every one you pick', options: 'dynamic', collapse: 14, values: (j) => j.tags },
+        { key: 'domain', type: 'multi', label: 'Industry', options: ['Crypto & Web3', 'Fintech & banking', 'Other industries'].map((v) => [v, v]), values: (j) => j.domains },
+        { key: 'listing', type: 'flags', label: 'Listing', flags: [
+          { key: 'salary', label: 'Salary disclosed', pill: 'Salary disclosed', test: (j) => j.salaryDisclosed },
+          { key: 'hideNight', label: 'Hide night-shift hours', pill: 'No night shift', test: (j) => !j.night },
+          { key: 'hideCaveat', label: 'Hide listings with notes to check', pill: 'No flagged', test: (j) => !j.caveat },
+        ] },
+        { key: 'platform', type: 'multi', label: 'Posted on', options: 'dynamic', values: (j) => [j.platform], pill: (v) => `On ${v}` },
+      ],
+    },
+    manual: {
+      key: 'manual',
+      label: 'Manual testing',
+      noun: 'manual testing job',
+      endpoint: '/api/manual',
+      storage: 'jm',
+      sheetName: 'Manual Jobs',
+      runNoun: 'search',
+      run: { hour: 11, minute: 17 },
+      check: { hour: 11, minute: 50 },
+      placeholder: 'Search title, company, city, skill…',
+      legend: 'Remote roles open to India, and on-site roles in India. Manual testing is the main duty.',
+      emptyText: 'The Manual testing jobs search adds jobs to the “Manual Jobs” sheet after each run.',
+      normalize: normalizeManual,
+      card: manualCard,
+      detail: manualDetail,
+      sorts: [
+        ['newest', 'Newest found', (a, b) => byDateDesc(a, b) || (b.match ?? -1) - (a.match ?? -1)],
+        ['match', 'Best match', (a, b) => (b.match ?? -1) - (a.match ?? -1) || byDateDesc(a, b)],
+        ['exp', 'Least experience asked', (a, b) => (a.expMin ?? 99) - (b.expMin ?? 99) || (b.match ?? -1) - (a.match ?? -1) || byDateDesc(a, b)],
+        ['company', 'Company A–Z', (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || byDateDesc(a, b)],
+      ],
+      groups: (b) => [
+        { key: 'list', type: 'radio', label: 'My list', options: LIST_OPTS, def: 'all', values: listValues(b), pill: (v, l) => l },
+        { key: 'mode', type: 'multi', label: 'Work mode', options: ['Remote', 'On-site'].map((v) => [v, v]), values: (j) => [j.mode] },
+        { key: 'focus', type: 'multi', label: 'Manual focus', options: [['only', 'Manual-only'], ['mixed', 'Manual + some automation']], values: (j) => [j.focus] },
+        { key: 'since', type: 'radio', label: 'Found', options: SINCE_OPTS, def: 'all', values: (j) => sinceValues(j.date), pill: (v) => (v === '0' ? 'Found today' : `Found in last ${v} days`) },
+        { key: 'minMatch', param: 'match', type: 'range', label: 'Match score', field: 'match', missingKey: 'unscored', missingLabel: 'Also show jobs without a score', pill: (v) => `Match ${v}%+`, missingPill: 'Plus unscored jobs' },
+        { key: 'exp', type: 'multi', label: 'Minimum experience asked', options: ['le3', '4', '5', '6p', 'none'].map((v) => [v, EXP_LABELS[v]]), values: (j) => [j.expBucket], pill: (v, l) => `${l} asked` },
+        { key: 'place', type: 'multi', label: 'City or region', options: 'dynamic', lead: ['Worldwide', 'India, no city named'], values: (j) => j.places },
+        { key: 'skill', type: 'multi', match: 'all', label: 'Skills', hint: 'jobs must list every one you pick', options: 'dynamic', collapse: 14, values: (j) => j.tags },
+        { key: 'listing', type: 'flags', label: 'Listing', flags: [
+          { key: 'salary', label: 'Salary disclosed', pill: 'Salary disclosed', test: (j) => j.salaryDisclosed },
+          { key: 'hideSvc', label: 'Hide IT services firms', pill: 'No IT services', test: (j) => !j.services },
+          { key: 'hideCaveat', label: 'Hide listings with notes to check', pill: 'No flagged', test: (j) => !j.caveat },
         ] },
         { key: 'platform', type: 'multi', label: 'Posted on', options: 'dynamic', values: (j) => [j.platform], pill: (v) => `On ${v}` },
       ],
@@ -1187,10 +1540,12 @@
   }
 
   const plural = (n, word) => `${n} new ${word}${n === 1 ? '' : 's'}`;
+  // "a", "a and b", "a, b and c"
+  const joinList = (items) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
 
   async function autoCheck(b) {
     const n = await loadBoard(b);
-    if (n) toast(`${plural(n, b.key === 'visa' ? 'visa job' : 'job')} added to your “${b.sheetName}” sheet`, b);
+    if (n) toast(`${plural(n, b.noun)} added to your “${b.sheetName}” sheet`, b);
   }
 
   function scheduleCheck(b) {
@@ -1215,13 +1570,13 @@
     const counts = await Promise.all(boards.map((b) => loadBoard(b)));
     btn.disabled = false;
     btn.textContent = 'Check now';
-    const parts = boards.map((b, i) => (counts[i] ? `${plural(counts[i], b.key === 'visa' ? 'visa job' : 'remote job')}` : '')).filter(Boolean);
+    const parts = boards.map((b, i) => (counts[i] ? plural(counts[i], b.noun) : '')).filter(Boolean);
     if (!parts.length) {
       const failed = boards.filter((b) => b.meta.source === 'stale' || b.error);
-      toast(failed.length ? `Couldn’t reach ${failed.map((b) => `“${b.sheetName}”`).join(' and ')}. Showing the saved copy.` : 'Up to date. No new jobs since the last check.');
+      toast(failed.length ? `Couldn’t reach ${joinList(failed.map((b) => `“${b.sheetName}”`))}. Showing the saved copy.` : 'Up to date. No new jobs since the last check.');
     } else {
       const target = counts[boards.indexOf(active)] ? active : boards[counts.findIndex((n) => n)];
-      toast(`${parts.join(' and ')} added`, target);
+      toast(`${joinList(parts)} added`, target);
     }
   });
 
